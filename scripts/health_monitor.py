@@ -24,7 +24,10 @@ SERVERS = {
 }
 
 def ping_server(ip):
-    command = ['ping', '-c', '1', '-W', '2', ip]
+    # -c 4 sends 4 packets. 
+    # If 100% packet loss occurs, it returns False.
+    # If 1, 2, 3, or 4 packets return, it returns True.
+    command = ['ping', '-c', '4', '-W', '2', ip]
     result = subprocess.call(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return result == 0
 
