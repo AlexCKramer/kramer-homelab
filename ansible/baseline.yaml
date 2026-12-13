@@ -13,19 +13,61 @@
       apt:
         name:
           - unattended-upgrades
+          - apt-listchanges
           - ufw
         state: present
 
-    - name: Ensure unattended-upgrades service is running
-      service:
-        name: unattended-upgrades
+    - name: Enable periodic apt updates and unattended upgrades
+      copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Download-Upgradeable-Packages "1";
+          APT::Periodic::AutocleanInterval "7";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Configure unattended-upgrades origins and cleanup
+      copy:
+        dest: /etc/apt/apt.conf.d/52unattended-upgrades-local
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          Unattended-Upgrade::Origins-Pattern {
+            "origin=Debian,codename=${distro_codename},label=Debian";
+            "origin=Debian,codename=${distro_codename},label=Debian-Security";
+            "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+            "origin=Debian,codename=${distro_codename}-updates";
+            "origin=Ubuntu,codename=${distro_codename}";
+            "origin=Ubuntu,codename=${distro_codename}-security";
+            "origin=Ubuntu,codename=${distro_codename}-updates";
+          };
+          Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+          Unattended-Upgrade::Remove-Unused-Dependencies "true";
+          Unattended-Upgrade::Automatic-Reboot "false";
+
+    - name: Enable apt-daily and apt-daily-upgrade timers
+      systemd:
+        name: "{{ item }}"
         state: started
         enabled: yes
+      loop:
+        - apt-daily.timer
+        - apt-daily-upgrade.timer
 
-    - name: Ensure SSH is always allowed (Anti-Lockout)
+    - name: Ensure SSH is always allowed in UFW (Anti-Lockout)
       ufw:
         rule: allow
         name: OpenSSH
+
+    # SRE SAFETY HOLD:
+    # UFW is installed and OpenSSH is allowed, but UFW is intentionally NOT
+    # enabled yet so it doesn't cut off Homepage -> Docker reverse proxy traffic
+    # or block Palworld / 7DTD ports before rules are added.
+
     # --- PHASE 9 SECURITY AUDIT MITIGATIONS ---
 
     - name: Disable TCP Timestamps (Mitigate Information Disclosure)
@@ -50,8 +92,3 @@
       service:
         name: ssh
         state: restarted
-
-    # SRE SAFETY HOLD: 
-    # We are installing UFW, but we are intentionally NOT enabling it yet.
-    # Enabling a default firewall right now would instantly sever Homepage's 
-    # connection to your Docker proxies and block Palworld/7DTD from the internet!
